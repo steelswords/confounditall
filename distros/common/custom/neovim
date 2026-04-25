@@ -1,0 +1,112 @@
+NEOVIM_STABLE_GIT_TAG='v0.12.1'
+
+# This file depends on various developer packages being installed already, like
+# cmake, make, g++
+
+# Design decision: No function from this file is to be called by other functions
+# in this file. It might make a little less sense, but it will keep everything
+# clean and the call graph one layer, which will help as this setup gets more
+# complicated.
+
+neovim_is_installed_and_up_to_date() {
+    TRUE=0
+    FALSE=1
+    if ! type "nvim" > /dev/null ; then
+        return $FALSE
+    fi
+
+    installed_version=$( nvim --version | head -n 1 | cut --delimiter=' ' --fields=2 )
+    if [[ "$installed_version" == "$NEOVIM_STABLE_GIT_TAG" ]]; then
+        return $TRUE
+    fi
+
+    return $FALSE
+}
+
+neovim_clone_repo() {
+    mkdir -p ~/Repos/notmine
+    cd ~/Repos/notmine || exit 5
+    if [[ -d ~/Repos/notmine/neovim ]]; then
+        cd ~/Repos/notmine/neovim || exit 5
+
+	git fetch --all --force
+	git submodule update --init --recursive
+        if ! git checkout "$NEOVIM_STABLE_GIT_TAG"; then
+            log_info "Doing a fetch --all on neovim repo."
+            git fetch --tags "$NEOVIM_STABLE_GIT_TAG"
+            log_info "Checking out neovim $NEOVIM_STABLE_GIT_TAG"
+            git checkout "$NEOVIM_STABLE_GIT_TAG" || log_error "Could not check out Neovim $NEOVIM_STABLE_GIT_TAG"; exit 20
+        fi
+    else
+        log_info "Cloning neovim..."
+        git clone \
+            --depth=1 \
+            --recurse-submodules \
+            --jobs 4 \
+            --branch "$NEOVIM_STABLE_GIT_TAG" \
+            https://github.com/neovim/neovim.git
+    fi
+
+    export NEOVIM_REPO_DIR=~/Repos/notmine/neovim
+}
+
+neovim_build_and_install() {
+    log_info "Building neovim..."
+    cd "$NEOVIM_REPO_DIR" || echo "Could not cd to $NEOVIM_REPO_DIR. Quitting!" ; exit 5
+    make CMAKE_BUILD_TYPE=Release
+
+    log_info "Installing neovim..."
+    sudo make install
+}
+
+neovim_install_dependencies() {
+    confound_package_install ripgrep
+    confound_package_install npm
+    confound_package_install nodejs
+    confound_package_install python3-neovim
+}
+
+neovim_install_configs() {
+    # Using a symlink to a submodule here gives me twice as much exposure to my
+    # terminal setup showing me I have uncommitted Neovim config changes. The
+    # hope is I will stay on top of committing changes.
+    log_info "Installing neovim configs"
+    confound_ln "$USER_CONFIG_REPO_DIR/neovim-configs" ~/.config/nvim
+}
+
+neovim_install_plugins() {
+    # Effectively runs ':PluginInstall', which installs all the Vundle plugins
+    # defined in my configs.
+    nvim -c "PlugInstall" -c ":qall"
+}
+
+neovim_replace_vim() {
+    # If we don't have vim installed, install a symlink so vim always goes to nvim
+    if ! type "vim" > /dev/null ; then
+        ln -sn /usr/bin/nvim /usr/bin/vim && log_info "Installed symlink so vim -> nvim"
+    fi
+}
+
+if neovim_is_installed_and_up_to_date ; then
+    log_info "Neovim is already at version $NEOVIM_STABLE_GIT_TAG. Skipping installation."
+    neovim_install_configs
+    neovim_install_plugins
+    return
+else
+    neovim_install_dependencies
+	if [[ "$confound_os_id" == "arch" ]]; then
+        # TODO: I think this bears a rearchitecture to decouple demanding XYZ
+        # package and being able to:
+        #   0. Detect if XYZ is installed and at an acceptable version
+        #   1. Check if XYZ's acceptable version is available in the distro's package manager
+        #   2. translate the name to current distro
+        #   3. Install from distro package manager, or
+        #   4. Install from source
+		confound_package_install neovim
+	else
+	    neovim_clone_repo
+	    neovim_build_and_install
+	fi
+    neovim_install_configs
+    neovim_install_plugins
+fi

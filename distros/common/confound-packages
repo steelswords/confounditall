@@ -1,0 +1,19 @@
+# This is a list of Confound Package Names that all distros are expected to
+# support.
+# Format: One package name per line. Whitespace is ignored.
+# Comments start with a '#' character and extend to the end of the line.
+age
+bat
+cmake
+fonts-powerline
+g++
+git
+go
+neovim
+ninja-build
+pipx
+python3-neovim
+python3-pip
+rust
+tmux
+zsh

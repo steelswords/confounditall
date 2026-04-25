@@ -11,7 +11,7 @@ set -o pipefail  # Don't hide errors within pipes
 trap "echo 'An error occurred! Quitting mid-script!'" ERR
 
 # Uncomment to debug
-# set -x
+set -x
 
 ################################################################################
 
@@ -31,7 +31,7 @@ RESOURCE_DIR="${CONFOUND_DIR}/resources.d"
 CONFOUND_CONFIG_FILE="${CONFOUND_DIR}/confound.conf"
 PACKAGES_DIR="${CONFOUND_DIR}/distros"
 USER_STEPS_DIR="${CONFOUND_DIR}/user-steps.d"
-USER_CONFIG_REPO_DIR="${USER_CONFIG_REPO_DIR:-/tmp/you-cded-somewhere-and-did-not-cd-back-in-one-of-your-steps}"
+USER_CONFIG_REPO_DIR="${USER_CONFIG_REPO_DIR:-$(realpath .)}"
 
 mkdir -p "$USER_CONFIG_REPO_DIR"
 

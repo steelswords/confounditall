@@ -11,14 +11,16 @@
 
 export confound_distro_packages_file="${PACKAGES_DIR}/${confound_os_id}/packages.sh"
 export confound_distro_support_file="${PACKAGES_DIR}/${confound_os_id}/distrosupport.sh"
+export confound_distro_package_name_map_file="${PACKAGES_DIR}/${confound_os_id}/package-name-map"
+export confound_distro_package_custom_script_dir="${PACKAGES_DIR}/${confound_os_id}/custom"
 
 # We have to source this one first, since we reference the distro_packages array
 # in our functions here.
-echo "Sourcing $confound_distro_packages_file"
-source "$confound_distro_packages_file"
+#echo "Sourcing $confound_distro_packages_file"
+#source "$confound_distro_packages_file"
 
->&2 echo "Sourced $confound_distro_packages_file."
->&2 echo "03-package-manager.sh: distro_packages = \"${distro_packages[@]}\""
+#>&2 echo "Sourced $confound_distro_packages_file."
+#>&2 echo "03-package-manager.sh: distro_packages = \"${distro_packages[@]}\""
 
 # Make sure the distro is supported. To count as "supported", these files need
 # to exist:
@@ -119,20 +121,51 @@ function confound_is_version_at_least() {
     fi
 }
 
-
-
-echo "---> DEBUG: Converting g++ to package name:"
-echo "-----> DEBUG: g++ converted is $(confound_print_converted_package_names 'g++')"
-
 source "$confound_distro_support_file"
 
+# Load distro support name map file into an associative array
+declare -A confound_package_name_map
+while read -r key value; do
+    # skip empty lines or comments if needed
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    confound_package_name_map["$key"]="$value"
+done < "$confound_distro_package_name_map_file"
 
 
+declare -a confound_packages_installed_successfully
+
+# Args: package1 [package2 ... ]
 function confound_package_install() {
-    source "$confound_distro_packages_file"
-    declare -a packages
-    packages=( $(confound_print_converted_package_names "$*" ) )
-    "confound_${confound_os_id}_package_install" ${packages[@]}
+    # Parse command line arguments
+    for package_name in "$@"; do
+
+        # TODO When this is working: Add this skip check back in.
+        # But for now we will follow Gall's Law.
+        ### If the package has been installed already this time around, 
+        ##if echo "${confound_packages_installed_successfully[@]}" | grep --fixed-strings --quiet --word-regexp "$package_name"; then 
+        ##    continue
+        ##fi
+
+        # If exists in package name map, use that with the native installer
+        if [[ -v confound_package_name_map["$package_name"] ]]; then
+            mapped_package_name="$confound_package_name_map["$package_name"]"
+            log_info "- Found Confound Package Name Mapping: \"$package_name\" -> $mapped_package_name"
+            "confound_${confound_os_id}_package_install" "$mapped_package_name"
+
+        # Else if there is a custom install script, run that.
+        elif [[ -x "${confound_distro_package_custom_script_dir}/${package_name}" ]]; then
+
+            custom_install_script="${confound_distro_package_custom_script_dir}/${package_name}"
+            log_info "- Installing $package_name through custom script at $custom_install_script"
+            "$custom_install_script"
+
+        # Else, try installing the name with the native package manager
+        else
+            # TODO: Gate on STRICT feature
+            log_info "- No name mapping found for package \"$package_name\": Trying to install directly with native package manager"
+            "confound_${confound_os_id}_package_install" "$mapped_package_name"
+        fi
+    done
 }
 
 
